@@ -3,7 +3,7 @@
 Baseline: stable v1.37, commit `b41eb253c870a25b765ec549a345c593217cee63`.
 Prepared version: **1.39 / versionCode 40**, package `com.enigma.farsilandtv`.
 Version 1.38 / code 39 is reserved by separate, unreleased local VPN work; that work was left untouched.
-This change does not publish a production release or automatically install on a family TV.
+Building and publishing are separate steps. This release does not install or update any family TV.
 
 ## Homepage date investigation (25 November 2026)
 
@@ -37,7 +37,7 @@ The existing rotating recommendation cards keep their style, timing, focus handl
 
 - JavaScript syntax check: passed.
 - Node tests: **40 passed** (seven new freshness/overlay checks plus existing regressions).
-- Android JVM unit tests: **31 passed** in debug and release variants.
+- Android JVM unit tests: **30 passed in each** of the debug and release variants (counts checked against the XML reports).
 - Android debug and ARMv7 release builds: passed.
 - Android lint, debug and release: **zero errors**; release report contains 35 warnings and one hint, including existing API/deprecation/style findings. No lint suppression added for this feature.
 - Android TV 14, x86, 1920×1080 disposable emulator: **three new deterministic device tests passed**. They cover selected-row extraction, movie release year, metadata/history round-trip, legacy history, no inherited episode numbers, real native message bridge on trusted origins, long mixed-script title layout, white/gold contrast on a bright fixture, no focusable title elements, no control overlap, five-second hiding, repeat reveal, and Back exiting fullscreen.
@@ -67,3 +67,15 @@ node --test tests/*.test.cjs
 ```
 
 Target only an explicitly chosen disposable emulator when running deterministic instrumentation fixtures, which may change that emulator's test settings. Run `TitleOverlayDeviceTest` for the three local tests. `TitleOverlayLiveDeviceTest` skips unless explicitly passed `-e aminLivePlayback true`; it accesses a real episode and records title/host/control evidence without signed media URLs. Do not run VPN fixtures on a configured family box.
+
+## Release checkpoint (29 November 2026)
+
+The owner approved publishing version 1.39. No physical-device installation is authorized by this release task.
+
+- JavaScript syntax and all 40 Node tests passed again.
+- Gradle debug/release unit tests and lint completed successfully. XML reports contain 30 tests per variant, zero failures/errors, and zero lint errors (35 warnings per variant). The earlier preparation summary's count of 31 JVM tests was incorrect.
+- The release APK's package, version 1.39/code 40, ARMv7 ABI, alignment, non-debuggable flag and disabled screenshot-review flag were checked again.
+- APK v1/v2/v3 signatures verify. Its certificate matches the cached, checksum-verified published v1.37 APK.
+- Signed APK: 18,169,245 bytes, SHA-256 `4b0855913c0280732b5454f8163a557b2c6edd848486fd363f8325acbff1841f`.
+- The Android TV emulator results above are from the preparation checkpoint; this release check does not claim a new emulator run or physical Xiaomi playback test.
+- The release uses the prepared application code; subsequent changes in this checkpoint are release documentation only.
