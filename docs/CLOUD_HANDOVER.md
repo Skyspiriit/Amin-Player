@@ -1,7 +1,7 @@
 # Amin Player — navigation responsiveness checkpoint
 
 6 December 2026. Stable baseline: **v1.39 / code 40**, `main` commit `40f4502cf0d687dd9557ed0415759994629b014b`.
-Development branch: `fix/immediate-page-transitions-20261206`. This checkpoint changes navigation behavior only; it does not publish or install a release. Package/version, signing configuration, updater, VPN, saved data, playback quality policy, startup artwork/audio and dependencies are unchanged.
+Release preparation: **1.40 / code 41**, branch `fix/immediate-page-transitions-20261206`. The owner subsequently authorized publishing this fix as a stable release for the device updater. Package, signing identity, updater, VPN, saved data, playback quality policy, startup artwork/audio and dependencies are unchanged. Physical installation remains with the owner.
 
 ## Fix
 
@@ -21,7 +21,7 @@ Development branch: `fix/immediate-page-transitions-20261206`. This checkpoint c
 - Disposable Android TV 14 x86 emulator, 1920×1080: **8 transition tests passed**. They exercise synchronous cover/opaque first frame, real link requests before a gated response, stale callbacks, rapid A/B/C navigation with per-frame visibility checks, same-document fragments, remote Back during a pending load, HTTP 503/Retry, and an original provider-style POST to the FarsiPlex origin plus player controls.
 - Existing title/history/remote instrumentation: **3 passed**. The separate live playback test: **1 passed**. Roshan S1E12 followed the actual FarsiLand-to-`farsiland.buzz` handoff, played 720p for at least 15 seconds (duration 2,765 s), showed the correct selected title and supported remote Pause/Play. That stream offered one quality, so its quality dialog was not exercised. Live FarsiPlex, next-season transitions, every quality/resume path and real Iranian network conditions were not revalidated.
 - The native cover operation measured **23 ms in the final warm emulator fixture**. This measures the synchronous UI state change, not network speed, display scanout or a timing promise for the Xiaomi hardware.
-- ARMv7 debug test build passed; the APK reports only `armeabi-v7a`. It is 20,703,900 bytes (debug packaging). No production APK/release was generated.
+- ARMv7 debug test build passed; the APK reports only `armeabi-v7a`. It is 20,703,900 bytes (debug packaging). The authorized 1.40 release is built separately using release packaging and the original signer, with package/version/certificate/ABI/size checked before publication.
 - **No physical device was installed, controlled or tested** in this task. The Xiaomi needs separately authorized acceptance testing. Do not clear any device's data or profiles.
 
 ## Reproduce
@@ -37,4 +37,4 @@ node --test tests/*.test.cjs
 
 Run `PageTransitionDeviceTest` and `TitleOverlayDeviceTest` only on an explicitly selected disposable emulator. The former refuses physical hardware, serves local response fixtures through the production WebView client, restores its intro switches and exports only fixture timing/screenshot evidence. `TitleOverlayLiveDeviceTest` requires the explicit `aminLivePlayback=true` instrumentation argument and internet access. Never run VPN/import fixtures against a family's saved profiles.
 
-Keep the original package and production signing identity for a later approved release. Do not publish, merge to production or install on a physical box without the owner's authorization. The current source version remains 1.39/code 40 pending release preparation; a future release must increment both appropriately.
+The owner authorized merging and publishing this fix as 1.40/code 41. Preserve the original package and signer; attach `Amin-player-41.apk` to stable tag `v1.40`, with source ZIP and checksums. The existing updater reads the latest stable release and verifies its asset digest. Do not install on or clear data from a physical box as part of this publication task.
