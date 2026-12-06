@@ -78,6 +78,8 @@ class MainActivity : Activity() {
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private val loadWindow = PageLoadWindow()
     private var prepareRetry: Runnable? = null
+    private var pageCommitted = false
+    private var preparingPage = false
     private var intro: IntroView? = null
     private lateinit var loadingScreen: LoadingView
     private val showLoadingScreen = Runnable {
@@ -406,6 +408,15 @@ class MainActivity : Activity() {
 
     private fun receivePlayback(page: String, message: JSONObject) {
         val event = message.optString("event")
+        if (event == "player-navigation" && isWatchPage(page)) {
+            // Provider POSTs may not trigger onPageStarted until their response arrives.
+            // Cover the page now; the website still submits its own form and selected video.
+            val destination = message.optString("url").takeIf(::isPlayerSite) ?: return
+            activeUrl = destination
+            hideFullscreen()
+            showLoading()
+            return
+        }
         if (event == "startup") {
             playbackSettings.edit().putBoolean(INTRO_ANIMATION, message.optBoolean("animation", true))
                 .putBoolean(INTRO_SOUND, message.optBoolean("sound", true)).apply()
@@ -576,6 +587,7 @@ class MainActivity : Activity() {
         val finish: () -> Unit = {
             root.removeView(view)
             view.release()
+            showLoadingScreen.run()
             if (status.visibility == View.VISIBLE) (if (retry.visibility == View.VISIBLE) retry else status).requestFocus()
             else web.requestFocus()
         }
@@ -601,6 +613,11 @@ class MainActivity : Activity() {
         generation++
         ready = false
         failed = false
+        pageCommitted = false
+        preparingPage = false
+        // Keep the attached WebView laid out for its visual-state callback, but never draw
+        // the previous document while the new navigation or its TV styling is pending.
+        web.visibility = View.INVISIBLE
         handler.removeCallbacks(timeout)
         handler.removeCallbacks(slowLoading)
         prepareRetry?.let(handler::removeCallbacks)
@@ -609,7 +626,7 @@ class MainActivity : Activity() {
         message.visibility = View.INVISIBLE
         slowShown = false
         handler.removeCallbacks(showLoadingScreen)
-        handler.postDelayed(showLoadingScreen, LOADING_DELAY)
+        showLoadingScreen.run()
         retry.visibility = View.GONE
         home.visibility = View.GONE
         status.visibility = View.VISIBLE
@@ -621,13 +638,14 @@ class MainActivity : Activity() {
     private fun showError(text: Int = R.string.load_error) {
         failed = true
         ready = false
+        preparingPage = false
         handler.removeCallbacks(timeout)
         handler.removeCallbacks(slowLoading)
         prepareRetry?.let(handler::removeCallbacks)
         prepareRetry = null
         loadWindow.finish()
         handler.removeCallbacks(showLoadingScreen)
-        loadingScreen.hide(immediate = true)
+        loadingScreen.hide()
         status.visibility = View.VISIBLE
         message.visibility = View.VISIBLE
         message.setText(text)
@@ -638,39 +656,63 @@ class MainActivity : Activity() {
     }
 
     private fun preparePage(view: WebView, url: String) {
-        if (view !== web || failed || ready || !isSite(url)) return
+        val loadingGeneration = generation
+        if (preparingPage || !pageCommitted || !isCurrentLoad(view, url, loadingGeneration)) return
         prepareRetry?.let(handler::removeCallbacks)
         prepareRetry = null
-        val loadingGeneration = generation
-        view.evaluateJavascript(navigationScript()) { result ->
-            if (generation != loadingGeneration || failed || ready ||
-                view !== web || isFinishing || !isSite(view.url.orEmpty())) return@evaluateJavascript
-            val details = runCatching { JSONObject(result) }.getOrNull()
-            if (details == null) {
-                // DOM readiness can precede the final load event by a long time on slow links.
-                prepareRetry = Runnable {
-                    if (generation == loadingGeneration && !failed && !ready) preparePage(view, view.url ?: url)
-                }.also { handler.postDelayed(it, 400) }
+        preparingPage = true
+        // Poll only a tiny readiness probe while the DOM is loading; avoid repeatedly parsing
+        // the full TV script and avoid the old 400 ms readiness penalty on slow pages.
+        view.evaluateJavascript("document.readyState !== 'loading'") { domReady ->
+            if (!isCurrentLoad(view, url, loadingGeneration)) return@evaluateJavascript
+            if (domReady != "true") {
+                retryPreparation(view, url, loadingGeneration)
                 return@evaluateJavascript
             }
-            val page = view.url ?: url
-            activeUrl = page
-            if (isCatalogueSite(page)) rememberCataloguePage(page)
-            ready = true
-            connectPlayback(view, page, details)
-            handler.removeCallbacks(timeout)
-            handler.removeCallbacks(slowLoading)
-            prepareRetry?.let(handler::removeCallbacks)
-            prepareRetry = null
-            loadWindow.finish()
-            status.visibility = View.GONE
-            handler.removeCallbacks(showLoadingScreen)
-            loadingScreen.hide()
-            web.requestFocus()
-            if (intro?.holding == true) endIntro()
-            runPage("refresh(true)")
-            advanceUpdater()
+            view.evaluateJavascript(navigationScript()) prepared@{ result ->
+                if (!isCurrentLoad(view, url, loadingGeneration)) return@prepared
+                val details = runCatching { JSONObject(result) }.getOrNull()
+                if (details == null) {
+                    retryPreparation(view, url, loadingGeneration)
+                    return@prepared
+                }
+                // JS completion/onPageFinished do not guarantee that the styled DOM has drawn.
+                view.postVisualStateCallback(loadingGeneration.toLong(), object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) {
+                        if (!isCurrentLoad(view, url, loadingGeneration)) return
+                        val page = view.url ?: url
+                        activeUrl = page
+                        if (isCatalogueSite(page)) rememberCataloguePage(page)
+                        preparingPage = false
+                        ready = true
+                        connectPlayback(view, page, details)
+                        handler.removeCallbacks(timeout)
+                        handler.removeCallbacks(slowLoading)
+                        prepareRetry?.let(handler::removeCallbacks)
+                        prepareRetry = null
+                        loadWindow.finish()
+                        web.visibility = View.VISIBLE
+                        status.visibility = View.GONE
+                        loadingScreen.hide()
+                        if (resumed) web.requestFocus()
+                        if (intro?.holding == true) endIntro()
+                        runPage("refresh(true)")
+                        advanceUpdater()
+                    }
+                })
+            }
         }
+    }
+
+    private fun isCurrentLoad(view: WebView, url: String, loadingGeneration: Int) =
+        view === web && generation == loadingGeneration && !failed && !ready && !rendererGone &&
+            !isFinishing && isSite(url) && samePage(activeUrl, url) && samePage(view.url.orEmpty(), url)
+
+    private fun retryPreparation(view: WebView, url: String, loadingGeneration: Int) {
+        preparingPage = false
+        prepareRetry = Runnable {
+            if (isCurrentLoad(view, url, loadingGeneration)) preparePage(view, url)
+        }.also { handler.postDelayed(it, 100) }
     }
 
     private fun rememberCataloguePage(page: String) {
@@ -722,11 +764,27 @@ class MainActivity : Activity() {
         }
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-            request.isForMainFrame && blockUnknown(request.url.toString())
+            request.isForMainFrame && beforeNavigation(view, request.url.toString())
 
         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
         override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean =
-            blockUnknown(url)
+            beforeNavigation(view, url)
+
+        private fun beforeNavigation(view: WebView, url: String): Boolean {
+            if (blockUnknown(url)) return true
+            if (view !== web) return false
+            val current = Uri.parse(view.url.orEmpty())
+            val target = Uri.parse(url)
+            val fragmentOnly = (current.encodedFragment != null || target.encodedFragment != null) &&
+                current.buildUpon().fragment(null).build() == target.buildUpon().fragment(null).build()
+            if (!fragmentOnly) {
+                activeUrl = url
+                hideFullscreen()
+                showLoading()
+            }
+            // Let WebView perform the original navigation, including its method/body/session.
+            return false
+        }
 
         private fun blockUnknown(url: String): Boolean {
             if (isSite(url)) return false
@@ -736,6 +794,7 @@ class MainActivity : Activity() {
 
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
             if (view !== web) return
+            if (view.url?.let { !samePage(it, url) } == true || (failed && samePage(activeUrl, url))) return
             if (!isSite(url)) {
                 view.stopLoading()
                 showError()
@@ -745,11 +804,15 @@ class MainActivity : Activity() {
             closePlaybackPort()
             if (!isPlayerSite(url) && playbackLaunch?.progress?.item?.url != watchUrl(url)) playbackLaunch = null
             view.settings.mediaPlaybackRequiresUserGesture = !isPlayerSite(url) || playbackReturn == null || !resumed
-            if (ready) hideFullscreen()
+            hideFullscreen()
             showLoading()
         }
 
-        override fun onPageCommitVisible(view: WebView, url: String) = preparePage(view, url)
+        override fun onPageCommitVisible(view: WebView, url: String) {
+            if (!isCurrentLoad(view, url, generation)) return
+            pageCommitted = true
+            preparePage(view, url)
+        }
 
         override fun onPageFinished(view: WebView, url: String) {
             preparePage(view, url)
@@ -757,7 +820,7 @@ class MainActivity : Activity() {
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-            if (view === web && isSite(url)) {
+            if (view === web && isSite(url) && samePage(view.url.orEmpty(), url)) {
                 activeUrl = url
             }
         }
@@ -950,7 +1013,7 @@ class MainActivity : Activity() {
         resumed = false
         endIntro(immediate = true)
         handler.removeCallbacks(showLoadingScreen)
-        loadingScreen.hide(immediate = true)
+        loadingScreen.hide()
         VpnStatus.remove(vpnObserver)
         playbackLaunch = null
         if (!rendererGone) {
@@ -968,6 +1031,7 @@ class MainActivity : Activity() {
         VpnStatus.observe(vpnObserver)
         sendVpnState()
         if (!rendererGone) web.onResume()
+        showLoadingScreen.run()
         hideSystemBars()
         updater.onResume()
         advanceUpdater()
@@ -1040,8 +1104,6 @@ class MainActivity : Activity() {
         private const val INTRO_SOUND = "intro_sound"
         // Comfortably below full scale so the impact sits near ordinary programme loudness.
         private const val INTRO_VOLUME = 0.7f
-        // Only loads slower than this get the loading screen, so quick page changes never flash.
-        private const val LOADING_DELAY = 350L
         private const val HOME = "https://farsiland.com/home"
 
         private val SELECT_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_A,

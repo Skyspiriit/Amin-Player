@@ -15,6 +15,7 @@ function injectedFunction(name) {
 }
 const knownUrl = context.knownUrl = injectedFunction('knownUrl');
 const checkPlayerLink = injectedFunction('checkPlayerLink');
+context.checkPlayerLink = checkPlayerLink;
 
 const playerHosts = ['farsiplex.com', 'www.farsiplex.com', 'farsiland.buzz', 'www.farsiland.buzz'];
 const rejected = ['http://farsiplex.com/smart-play', 'https://farsiplex.com:8443/smart-play',
@@ -23,6 +24,48 @@ const rejected = ['http://farsiplex.com/smart-play', 'https://farsiplex.com:8443
     'https://farsiplex.com./smart-play', 'https://farsiplex.com@evil.example/smart-play',
     'https://user:password@farsiplex.com/smart-play', 'https://example.com/smart-play',
     'javascript:void(0)', 'data:text/html,test'];
+
+test('player navigation announces the cover after saving progress without touching the original POST', () => {
+    class Element {}
+    const calls = [];
+    Object.assign(context, {Element, isEpisode:true, isMovie:false,
+        reportProgress: forced => calls.push(['progress',forced]), postPlayback: message => calls.push(['message',message])});
+    const prepare = injectedFunction('preparePlayerNavigation');
+    for (const host of playerHosts) {
+        calls.length = 0;
+        const form = Object.freeze({action:'https://'+host+'/smart-play',method:'POST',payload:'selected-episode',target:''});
+        const watch = Object.freeze({href:'#',form});
+        const target = new Element(); target.closest = () => watch;
+        prepare(Object.freeze({target,defaultPrevented:false}));
+        assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['progress',true],['message',{event:'player-navigation',url:form.action}]]);
+        assert.equal(form.method,'POST'); assert.equal(form.payload,'selected-episode');
+    }
+});
+
+test('loading hints ignore cancelled clicks, unrelated pages, unknown hosts and other-window forms', () => {
+    class Element {}
+    const calls = [];
+    Object.assign(context, {Element, isEpisode:true, isMovie:false,
+        reportProgress: () => calls.push('progress'), postPlayback: () => calls.push('message')});
+    const prepare = injectedFunction('preparePlayerNavigation');
+    for (const url of rejected) {
+        const target = new Element(); target.closest = () => ({href:'#',form:{action:url,target:''}});
+        prepare({target,defaultPrevented:false});
+    }
+    const target = new Element(); target.closest = () => ({href:'#',form:{action:'https://farsiplex.com/smart-play',target:'_blank'}});
+    prepare({target,defaultPrevented:false});
+    target.closest = () => ({href:'https://farsiplex.com/smart-play'});
+    prepare({target,defaultPrevented:true});
+    context.isEpisode = false;
+    prepare({target,defaultPrevented:false});
+    prepare({target:{},defaultPrevented:false});
+    assert.deepEqual(calls,[]);
+});
+
+test('season lookup can defer the player click before a loading hint is sent', () => {
+    assert(source.indexOf("document.addEventListener('click', waitForSeasonLookup, true)") <
+        source.indexOf("document.addEventListener('click', preparePlayerNavigation, true)"));
+});
 
 test('initialization and player detection accept both exact player domains', () => {
     const prefix = source.slice(0, source.indexOf("    var catalogue =")) + 'return {playerSite: playerSite};\n}';

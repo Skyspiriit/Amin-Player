@@ -1129,6 +1129,17 @@ function installFarsiLandTv(css, versionName, themeName, startup) {
         return knownUrl(target) && /^(?:www\.)?(?:farsiland\.buzz|farsiplex\.com)$/.test(new URL(target).hostname);
     }
 
+    function preparePlayerNavigation(event) {
+        if (event.defaultPrevented || (!isEpisode && !isMovie) || !(event.target instanceof Element)) return;
+        var watch = event.target.closest('.fakeplayer a');
+        if (!checkPlayerLink(watch)) return;
+        var form = q('form[action]', watch);
+        if (form && form.target && ['_self', '_top', '_parent'].indexOf(form.target.toLowerCase()) < 0) return;
+        reportProgress(true);
+        postPlayback({event: 'player-navigation', url: form ? form.action : watch.href});
+        // Do not cancel the click or replace the original form/POST/session handoff.
+    }
+
     function tidyDetails() {
         if (!isEpisode && !isSeries && !isMovie) return;
         all('#single .box_links').forEach(function (block) {
@@ -2544,6 +2555,7 @@ function installFarsiLandTv(css, versionName, themeName, startup) {
     document.addEventListener('focusin', updatePlayerRemote);
     document.addEventListener('focusout', function () { window.setTimeout(updatePlayerRemote, 0); });
     document.addEventListener('click', waitForSeasonLookup, true);
+    document.addEventListener('click', preparePlayerNavigation, true);
     document.addEventListener('click', prepareSeriesVisit, true);
     document.addEventListener('click', function (event) {
         var option = event.target instanceof Element && event.target.closest('.fl-quality');
