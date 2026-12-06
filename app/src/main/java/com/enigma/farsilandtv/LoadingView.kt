@@ -29,8 +29,6 @@ import kotlin.math.sin
 internal class LoadingView(context: Context, private val mark: Bitmap) : SurfaceView(context), SurfaceHolder.Callback {
     @Volatile var message: String = ""
     @Volatile private var palette = AppThemes.palette(AppThemes.ids.first())
-    @Volatile private var shownAt = 0L
-    @Volatile private var hideAt = 0L
     @Volatile private var running = false
     private var thread: Thread? = null
     private var w = 0
@@ -55,24 +53,17 @@ internal class LoadingView(context: Context, private val mark: Bitmap) : Surface
         visibility = View.GONE
     }
 
-    /** Shows the screen (fading in) in the colours of [theme]. */
+    /** Opaque immediately: navigation must never fade through the previous document. */
     fun show(theme: String, text: String) {
         palette = AppThemes.palette(theme)
         message = text
-        hideAt = 0L
         if (visibility != View.VISIBLE) {
-            shownAt = SystemClock.uptimeMillis()
             visibility = View.VISIBLE
         }
     }
 
-    /** Fades out, then removes itself from the screen. */
-    fun hide(immediate: Boolean = false) {
-        if (visibility != View.VISIBLE) return
-        if (immediate || !running) { visibility = View.GONE; return }
-        if (hideAt == 0L) hideAt = SystemClock.uptimeMillis()
-        postDelayed({ if (hideAt != 0L) visibility = View.GONE }, FADE + 40)
-    }
+    /** The caller has confirmed the new page's visual state; no extra delay or stale hide task. */
+    fun hide() { visibility = View.GONE }
 
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
 
@@ -119,11 +110,8 @@ internal class LoadingView(context: Context, private val mark: Bitmap) : Surface
     private fun drawFrame(canvas: Canvas) {
         val clock = SystemClock.uptimeMillis()
         val tone = palette
-        val appear = ((clock - shownAt).toFloat() / FADE).coerceIn(0f, 1f)
-        val leave = if (hideAt == 0L) 1f else 1f - ((clock - hideAt).toFloat() / FADE).coerceIn(0f, 1f)
-        val alpha = appear * leave
+        val alpha = 1f
         canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-        if (alpha <= 0f) return
         val wf = w.toFloat()
         val hf = h.toFloat()
         canvas.drawColor(Color.argb((255 * alpha).toInt(), Color.red(tone.bg), Color.green(tone.bg), Color.blue(tone.bg)))
@@ -171,7 +159,6 @@ internal class LoadingView(context: Context, private val mark: Bitmap) : Surface
     }
 
     companion object {
-        const val FADE = 220L
         const val BREATH = 1600L
         const val GLIDE = 1300L
     }
