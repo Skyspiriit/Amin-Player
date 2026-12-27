@@ -304,6 +304,11 @@ class VpnSetupActivity : Activity() {
             }
         }
 
+        heading("VPN آزمایشی (رایگان)", "Usque", tone.accent)
+        tags["usque"] = card(sections, R.drawable.ic_vpn_shield, "Usque — اتصال رایگان",
+            "بدون فایل یا نصب برنامهٔ دیگر؛ اتصال دستی و آزمایش روی اینترنت شما") {
+            startActivity(Intent(this, UsqueActivity::class.java))
+        }
         val free = profiles.filter { it.free }
         badge(free).let { (text, color) -> heading(getString(R.string.vpn_section_free), text, color) }
         free.forEach { tags[it.id] = profileRow(it) }

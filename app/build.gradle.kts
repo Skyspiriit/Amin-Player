@@ -15,8 +15,8 @@ android {
         applicationId = "com.enigma.farsilandtv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 41
-        versionName = "1.40"
+        versionCode = 42
+        versionName = "1.41"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Optional device test build; normal builds still contain every supported ABI.
         // Review builds only (-PaminScreenshots=true): lets the VPN screens be captured. Releases keep them private.
@@ -34,7 +34,45 @@ android {
     packaging.resources.merges += setOf("META-INF/LICENSE.md", "META-INF/NOTICE.md")
     // Keep the ARM TV download within the existing updater's size limit.
     packaging.jniLibs.useLegacyPackaging = true
+    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("usque-engine/jni"))
 }
+
+// Official, unmodified Usque v0.4.1 Android JNI engine, without Flutter or its UI.
+// Both source and release are pinned; archives and extracted libraries never enter Git.
+val usqueArtifacts = mapOf(
+    "armeabi-v7a" to "51b3a2cd2e2f1de30d8f4fca69a7c756badec9a997380cadf1bf9bdc247b8c75",
+    "arm64-v8a" to "0fc8ce30189658f0d28b472530f69fe9d646d510a11ef456f1bec4131c315d7c",
+    "x86_64" to "f2eafa998bc1f6d5a1ceacaa3b1d407f4fce069111fa56222c9661c3a1616f41",
+)
+val usqueTarget = providers.gradleProperty("aminTargetAbi").orNull
+val usqueAbis = usqueTarget?.let { listOf(it).filter(usqueArtifacts::containsKey) } ?: usqueArtifacts.keys.toList()
+val prepareUsqueEngine by tasks.registering {
+    inputs.property("abis", usqueAbis)
+    inputs.property("release", "v0.4.1")
+    val nativeDir = layout.buildDirectory.dir("usque-engine/jni")
+    outputs.dir(nativeDir)
+    doLast {
+        val work = layout.buildDirectory.dir("usque-engine").get().asFile
+        work.mkdirs()
+        nativeDir.get().asFile.mkdirs()
+        usqueAbis.forEach { abi ->
+            val archive = File(work, "usque-v0.4.1-android-$abi.apk")
+            if (!archive.isFile || sha256(archive) != usqueArtifacts.getValue(abi)) {
+                URI("https://github.com/GeorgeXie2333/usque-app/releases/download/v0.4.1/${archive.name}")
+                    .toURL().openConnection().apply { connectTimeout = 30_000; readTimeout = 120_000 }
+                    .getInputStream().use { input -> archive.outputStream().use(input::copyTo) }
+            }
+            check(sha256(archive) == usqueArtifacts.getValue(abi)) { "Usque archive checksum mismatch" }
+            ZipFile(archive).use { zip ->
+                val entry = checkNotNull(zip.getEntry("lib/$abi/libusque_android.so"))
+                val target = File(nativeDir.get().asFile, "$abi/libusque_android.so")
+                target.parentFile.mkdirs()
+                zip.getInputStream(entry).use { input -> target.outputStream().use(input::copyTo) }
+            }
+        }
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(prepareUsqueEngine) }
 
 // Official unmodified Android engine. Both the download and extracted AAR are pinned.
 val vpnEngine = layout.buildDirectory.file("vpn-engine/libXray.aar")

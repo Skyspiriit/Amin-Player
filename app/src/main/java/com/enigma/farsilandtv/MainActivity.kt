@@ -267,13 +267,17 @@ class MainActivity : Activity() {
      */
     private fun vpnPower() {
         when (VpnStatus.current.phase) {
-            VpnPhase.ON, VpnPhase.CONNECTING -> AminVpnService.disconnect(this)
+            VpnPhase.ON, VpnPhase.CONNECTING -> VpnActions.disconnect(this)
             VpnPhase.STOPPING -> Unit
             VpnPhase.OFF, VpnPhase.ERROR -> startVpn()
         }
     }
 
     private fun startVpn() {
+        if (UsqueProfile.selected(this)) {
+            startActivity(Intent(this, UsqueActivity::class.java).putExtra("connect", true))
+            return
+        }
         val plan = runCatching {
             VpnPlan.order(VpnProfileStore(this).list(), { VpnPlan.supported(it, Build.VERSION.SDK_INT) })
         }.getOrDefault(emptyList())
@@ -528,7 +532,8 @@ class MainActivity : Activity() {
                 // A real episode played over the VPN: the strongest check there is.
                 if (position > 0 && VpnStatus.current.phase == VpnPhase.ON && VpnStatus.playback()) {
                     VpnStatus.current.profileId?.let { id ->
-                        Thread { runCatching { VpnProfileStore(applicationContext).recordPlayback(id) } }.start()
+                        if (id == UsqueProfile.ID) UsqueControl.playback()
+                        else Thread { runCatching { VpnProfileStore(applicationContext).recordPlayback(id) } }.start()
                     }
                 }
                 playbackLaunch = null
@@ -1028,6 +1033,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        if (UsqueProfile.selected(this)) UsqueControl.bind(this)
         VpnStatus.observe(vpnObserver)
         sendVpnState()
         if (!rendererGone) web.onResume()

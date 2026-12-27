@@ -1,4 +1,8 @@
-# Amin Player — navigation responsiveness checkpoint
+# Amin Player — continuation checkpoint
+
+Prepared **1.41 / code 42**, branch `feature/usque-vpn-20261227`, from stable v1.40/main `9399283ed850df49acd1ce0637617957ae0caab7`: optional in-app Usque/WARP requested by the owner for device-updater delivery. Live WARP registration/testing was expressly approved. See [Usque validation, size, memory, signing and licence provenance](USQUE-VALIDATION.md), [Persian instructions](USQUE-FA.md) and [release notes](../RELEASE-1.41.md). The feature is off by default and outside the previous profile sequence. Existing package, signing identity, updater, profiles and playback are preserved. Physical device installation is **not** authorized in this task and none was performed. Iran and real ARM/Xiaomi runtime checks remain with the family tester.
+
+## Previous navigation responsiveness checkpoint
 
 6 December 2026. Stable baseline: **v1.39 / code 40**, `main` commit `40f4502cf0d687dd9557ed0415759994629b014b`.
 Release preparation: **1.40 / code 41**, branch `fix/immediate-page-transitions-20261206`. The owner subsequently authorized publishing this fix as a stable release for the device updater. Package, signing identity, updater, VPN, saved data, playback quality policy, startup artwork/audio and dependencies are unchanged. Physical installation remains with the owner.
